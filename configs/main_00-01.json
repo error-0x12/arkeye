@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "expected_ally_count": 1,
   "preview_size": [
     1080,
     607

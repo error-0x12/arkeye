@@ -10,7 +10,8 @@ ArkEye combines background subtraction, template classification, health-bar evid
 
 - Foreground detection with route, deployable-tile, and UI masks.
 - Template classification with explicit `unknown` support.
-- Friendly/enemy evidence from health bars.
+- Friendly/enemy evidence from health bars; friendly candidates bypass enemy-only score fusion.
+- Optional HOG/linear-SVM, map, and image-template fusion for enemy classification.
 - Route- and spawn-aware tracking with stable IDs and held tracks.
 - Soft route scoring: distance from a route lowers a candidate's association
   weight instead of discarding it, and a frame where every candidate misses the
@@ -97,9 +98,9 @@ configs/          Board calibration and UI masks
 tools/            Offline trace viewer and JSONL helpers
 ```
 
-## Sample output
+## Published sample output (v14)
 
-Rendered results are too large for git, so they live on the release page:
+This is the last published sample, not a claim about the current development branch. Rendered results are too large for git, so they live on the release page:
 
 <https://github.com/error-0x12/arkeye/releases/tag/delivery-1-8-v14>
 

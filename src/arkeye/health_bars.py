@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Literal
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
+from scipy.optimize import linear_sum_assignment
+
+if TYPE_CHECKING:
+    from arkeye.detector import Detection
 
 BoundingBox = tuple[int, int, int, int]
 
@@ -116,22 +121,62 @@ class HealthBarDetector:
         return tuple(evidence)
 
     @staticmethod
+    def _candidate_cost(
+        detection: Detection,
+        item: HealthBarEvidence,
+    ) -> float | None:
+        foot_x, foot_y = detection.foot_point
+        _, _, width, _ = detection.bbox
+        horizontal_limit = max(70.0, width * 0.8)
+        bar_x, bar_y = item.center
+        horizontal = abs(bar_x - foot_x)
+        vertical = bar_y - foot_y
+        if horizontal > horizontal_limit or not -45.0 <= vertical <= 65.0:
+            return None
+        if item.kind == "friendly" and detection.enemy_id not in {"unknown", "friendly"} and not detection.possible_friendly:
+            return None
+        if item.kind == "enemy" and detection.enemy_id == "friendly":
+            return None
+        distance = horizontal + abs(vertical) * 0.5 - item.confidence * 30.0
+        recognized_bonus = 60.0 if detection.enemy_id != "unknown" else 0.0
+        return distance - recognized_bonus - detection.confidence * 20.0
+
+    @classmethod
     def match(
+        cls,
         foot_point: tuple[float, float],
         bbox: BoundingBox,
         evidence: Sequence[HealthBarEvidence],
     ) -> HealthBarEvidence | None:
         """Associate a unit with a nearby bar below its feet, never across the board."""
 
-        foot_x, foot_y = foot_point
-        _, _, width, _ = bbox
-        horizontal_limit = max(70.0, width * 0.8)
+        probe = SimpleNamespace(foot_point=foot_point, bbox=bbox, enemy_id="unknown", confidence=0.0, possible_friendly=False)
         candidates = []
         for item in evidence:
-            bar_x, bar_y = item.center
-            horizontal = abs(bar_x - foot_x)
-            vertical = bar_y - foot_y
-            if horizontal <= horizontal_limit and -45.0 <= vertical <= 65.0:
-                distance = horizontal + abs(vertical) * 0.5 - item.confidence * 30.0
-                candidates.append((distance, item))
+            cost = cls._candidate_cost(probe, item)
+            if cost is not None:
+                candidates.append((cost, item))
         return min(candidates, key=lambda item: item[0])[1] if candidates else None
+
+    def assign(
+        self,
+        detections: Sequence[Detection],
+        evidence: Sequence[HealthBarEvidence],
+    ) -> dict[int, HealthBarEvidence]:
+        """Assign each bar to at most one candidate, preferring closer recognized targets."""
+
+        if not detections or not evidence:
+            return {}
+        invalid = 1_000_000.0
+        costs = np.full((len(evidence), len(detections)), invalid, dtype=np.float64)
+        for row, item in enumerate(evidence):
+            for column, detection in enumerate(detections):
+                cost = self._candidate_cost(detection, item)
+                if cost is not None:
+                    costs[row, column] = cost
+        rows, columns = linear_sum_assignment(costs)
+        return {
+            int(column): evidence[int(row)]
+            for row, column in zip(rows, columns, strict=True)
+            if costs[row, column] < invalid
+        }

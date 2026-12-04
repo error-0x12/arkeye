@@ -80,6 +80,7 @@ class StageSlotTracker(MultiObjectTracker):
         self._activated_counts: dict[str, int] = defaultdict(int)
         self._class_votes: dict[int, Counter[str]] = defaultdict(Counter)
         self._created_at: dict[int, float] = {}
+        self._last_detection_track_ids: dict[int, int] = {}
         self._last_update_timestamp: float | None = None
 
     def _class_at(self, enemy_id: str, timestamp: float) -> str:
@@ -173,6 +174,7 @@ class StageSlotTracker(MultiObjectTracker):
             )
             return None
         track = super()._new_track(detection, timestamp)
+        self._last_detection_track_ids[id(detection)] = track.track_id
         confirmed_now = enemy_id == "unknown" or self.class_confirmation_by_id.get(enemy_id, self.class_confirmation_hits) <= 1
         track.enemy_id = enemy_id if confirmed_now else "unknown"
         track.status = status
@@ -260,6 +262,7 @@ class StageSlotTracker(MultiObjectTracker):
         previous_position = self._position(track).copy()
         previous_bbox = track.bbox
         if status != "occluded":
+            self._last_detection_track_ids[id(detection)] = track.track_id
             track.kalman.statePre = track.kalman.statePost.copy()
             track.kalman.correct(np.asarray(detection.foot_point, dtype=np.float32).reshape(2, 1))
             if status == "confirmed" and track.misses <= 1 and track.hits > 0:
@@ -305,6 +308,7 @@ class StageSlotTracker(MultiObjectTracker):
             end = max(timestamp, self.battle_origin_timestamp)
             self._stage_elapsed += max(0.0, end - start) * self.time_scale
         self._last_update_timestamp = timestamp
+        self._last_detection_track_ids = {}
         motion_gate = max(12.0, self.max_speed * delta_time * self.time_scale)
         tracks = list(self._tracks.values())
         for track in tracks:

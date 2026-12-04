@@ -381,6 +381,7 @@ class RouteSpeedFilter:
             "confidence": round(detection.confidence, 3),
             "health_bar": detection.health_bar_bbox is not None,
             "candidate": detection.candidate_enemy_id,
+            "_identity": id(detection),
         }
 
     def _is_locked(self, track: _MotionTrack) -> bool:
@@ -867,12 +868,6 @@ class RouteSpeedFilter:
         self._emit_trace(filtered, snapshots)
         return snapshots
 
-    @staticmethod
-    def _bbox_key(bbox: object) -> tuple[float, ...] | None:
-        if not isinstance(bbox, (list, tuple)) or len(bbox) < 4:
-            return None
-        return tuple(round(float(value)) for value in bbox[:4])
-
     def _emit_trace(
         self,
         accepted: tuple[Detection, ...] | None,
@@ -886,31 +881,27 @@ class RouteSpeedFilter:
 
         # 内部跟踪 ID 与 HUD 输出 ID 是两套编号，这里把输出 ID 贴到每条检测上，
         # 查看器才能按输出 ID 归属过滤步骤。
-        slot_by_bbox: dict[tuple[float, ...], int] = {}
-        for snapshot in snapshots:
-            if snapshot.misses == 0:
-                key = self._bbox_key(snapshot.bbox)
-                if key is not None:
-                    slot_by_bbox[key] = snapshot.track_id
+        slot_by_identity: dict[int, int] = getattr(self.tracker, "_last_detection_track_ids", {})
 
         def attach_slot(item: dict[str, Any]) -> None:
             detection = item.get("detection")
             if not isinstance(detection, dict):
-                return
-            key = self._bbox_key(detection.get("bbox"))
-            if key is not None and key in slot_by_bbox:
-                item["slot_track_id"] = slot_by_bbox[key]
-
-        for group in ("matched", "new_tracks", "guides", "off_path_dropped", "gate_rejected", "accepted"):
-            for item in frame.get(group) or []:
-                if isinstance(item, dict):
-                    attach_slot(item)
+                detection = item
+            identity = detection.pop("_identity", None)
+            if identity in slot_by_identity:
+                item["slot_track_id"] = slot_by_identity[identity]
+            for value in item.values():
+                if isinstance(value, dict):
+                    attach_slot(value)
+                elif isinstance(value, list):
+                    for child in value:
+                        if isinstance(child, dict):
+                            attach_slot(child)
 
         if accepted is not None:
             frame["accepted_count"] = len(accepted)
             frame["accepted"] = [self._trace_detection(detection) for detection in accepted]
-            for item in frame["accepted"]:
-                attach_slot(item)
+        attach_slot(frame)
         frame["output_track_ids"] = [snapshot.track_id for snapshot in snapshots]
         self.trace_hook(frame)
 

@@ -518,9 +518,10 @@ class BattlefieldDetector:
             return tuple(detections)
         evidence = self.health_bars.detect(frame) if evidence is None else evidence
         icons = self._skill_icons()
+        assignments = self.health_bars.assign(detections, evidence)
         anchored = []
-        for detection in detections:
-            matched = self.health_bars.match(detection.foot_point, detection.bbox, evidence)
+        for index, detection in enumerate(detections):
+            matched = assignments.get(index)
             if matched is None:
                 anchored.append(detection)
                 continue
